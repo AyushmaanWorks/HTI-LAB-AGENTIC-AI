@@ -1,3 +1,11 @@
+import { execFile } from 'node:child_process';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { promisify } from 'node:util';
+
+const execFileAsync = promisify(execFile);
+
 export interface ExecuteResult {
   stdout: string;
   stderr: string;
@@ -8,6 +16,47 @@ export interface ExecuteResult {
   tests_total: number;
   all_passed: boolean;
   user_output: string;
+}
+
+function parseExecutionOutput(stdout: string, stderr: string, exitCode: number): ExecuteResult {
+  const lines = stdout.split('\n').filter(Boolean);
+  const passed = lines.filter((l) => l.startsWith('PASS')).length;
+  const failed = lines.filter((l) => l.startsWith('FAIL')).length;
+  const errors = lines.filter((l) => l.startsWith('ERROR')).length;
+  const total = passed + failed + errors;
+
+  return {
+    stdout,
+    stderr,
+    exitCode,
+    tests_passed: passed,
+    tests_failed: failed,
+    tests_errors: errors,
+    tests_total: total,
+    all_passed: total > 0 && failed === 0 && errors === 0,
+    user_output: stdout,
+  };
+}
+
+async function executePythonLocally(fullCode: string): Promise<ExecuteResult> {
+  const dir = await mkdtemp(join(tmpdir(), 'hti-python-'));
+  const file = join(dir, 'main.py');
+
+  try {
+    await writeFile(file, fullCode, 'utf8');
+    const { stdout, stderr } = await execFileAsync('python', [file], {
+      timeout: 10_000,
+      maxBuffer: 1024 * 1024,
+    });
+    return parseExecutionOutput(stdout.trim(), stderr.trim(), 0);
+  } catch (error: unknown) {
+    const err = error as { stdout?: string; stderr?: string; code?: number; message?: string };
+    const stdout = (err.stdout ?? '').trim();
+    const stderr = [err.stderr, err.message].filter(Boolean).join('\n').trim();
+    return parseExecutionOutput(stdout, stderr, typeof err.code === 'number' ? err.code : -1);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 }
 
 /**
@@ -84,10 +133,7 @@ export async function executePython(
   const apiKey = process.env.ONECOMPILER_API_KEY;
 
   if (!apiKey) {
-    return {
-      stdout: '', stderr: 'ONECOMPILER_API_KEY is not set in .env.local. Add your OneCompiler API key from onecompiler.com.', exitCode: -1,
-      tests_passed: 0, tests_failed: 0, tests_errors: 0, tests_total: 0, all_passed: false, user_output: '',
-    };
+    return executePythonLocally(fullCode);
   }
 
   const response = await fetch('https://api.onecompiler.com/v1/run', {
@@ -104,38 +150,24 @@ export async function executePython(
   });
 
   if (!response.ok) {
-    const text = await response.text();
-    return {
-      stdout: '', stderr: `OneCompiler API error ${response.status}: ${text}`, exitCode: -1,
-      tests_passed: 0, tests_failed: 0, tests_errors: 0, tests_total: 0, all_passed: false, user_output: '',
-    };
+    return executePythonLocally(fullCode);
   }
 
   const data = await response.json() as {
+    status?: string;
+    error?: string;
     stdout?: string;
     stderr?: string;
     exitCode?: number;
     output?: string;
   };
 
-  const stdout = (data.stdout ?? '').trim();
+  if (data.status === 'failed' || data.error) {
+    return executePythonLocally(fullCode);
+  }
+
+  const stdout = (data.stdout ?? data.output ?? '').trim();
   const stderr = (data.stderr ?? '').trim();
 
-  const lines = stdout.split('\n').filter(Boolean);
-  const passed = lines.filter((l) => l.startsWith('PASS')).length;
-  const failed = lines.filter((l) => l.startsWith('FAIL')).length;
-  const errors  = lines.filter((l) => l.startsWith('ERROR')).length;
-  const total   = passed + failed + errors;
-
-  return {
-    stdout,
-    stderr,
-    exitCode: data.exitCode ?? 0,
-    tests_passed: passed,
-    tests_failed: failed,
-    tests_errors: errors,
-    tests_total: total,
-    all_passed: total > 0 && failed === 0 && errors === 0,
-    user_output: stdout,
-  };
+  return parseExecutionOutput(stdout, stderr, data.exitCode ?? 0);
 }

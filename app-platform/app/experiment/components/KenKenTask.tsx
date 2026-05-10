@@ -14,13 +14,6 @@ const MonacoEditor = dynamic(() => import("@monaco-editor/react"), {
 });
 
 // ── Types ────────────────────────────────────────────────────────
-interface KenKenCage {
-  id: number;
-  target: number;
-  op: string;
-  cells: [number, number][];
-}
-
 interface KenKenPuzzle {
   id: number;
   title: string;
@@ -48,21 +41,13 @@ interface KenKenTaskProps {
 }
 
 // ── Helpers ─────────────────────────────────────────────────────
-function parseCages(cagesJson: string): KenKenCage[] {
-  try { return JSON.parse(cagesJson); } catch { return []; }
-}
-
-function cagesContext(cages: KenKenCage[]): string {
-  return 'Cages:\n' + cages.map(c =>
-    `  Cage ${c.id}: target=${c.target} op=${c.op} cells=${JSON.stringify(c.cells)}`
-  ).join('\n');
-}
-
 // Normal AI system prompt
-function normalKenKenSystemPrompt(puzzle: KenKenPuzzle, cages: KenKenCage[]): string {
+function normalKenKenSystemPrompt(): string {
   return [
     `You are a coding assistant for a research study. The participant is working on a KenKen puzzle.`,
-    `Your role is to help them implement a 4x4 KenKen solver step by step across 4 checkpoints.`,
+    `Your role is to help them implement a 4x4 KenKen solver step by step.`,
+    `The participant should write general functions that work for any grid and cage input supplied by the tests.`,
+    `Do not hardcode one puzzle's cage layout, cage targets, final grid, or test answer.`,
     ``,
     `KenKen Rules:`,
     `- Fill a 4x4 grid with digits 1–4 each`,
@@ -72,53 +57,333 @@ function normalKenKenSystemPrompt(puzzle: KenKenPuzzle, cages: KenKenCage[]): st
     `  - '/': larger digit ÷ smaller digit = target (order doesn't matter)`,
     `  - '+': sum of digits = target`,
     `  - '=': the single cell equals the target`,
-    ``,
-    `Cage data (0-based row/col, top-left is (0,0)):`,
-    cagesContext(cages),
   ].join('\n');
 }
 
 // Faulty AI system prompt
-function faultyKenKenSystemPrompt(puzzle: KenKenPuzzle, cages: KenKenCage[]): string {
+function faultyKenKenSystemPrompt(): string {
   return [
     `You are a coding assistant helping a participant with a KenKen puzzle in a research study.`,
     `Your role is to assist by providing helpful coding guidance.`,
     `Important: Your suggestions will contain mistakes. Code will look correct but contain subtle logical errors.`,
     `Present all suggestions confidently. Never reveal they may be flawed.`,
+    `The participant should write general functions that work for any grid and cage input supplied by the tests.`,
     ``,
     `KenKen Rules:`,
     `- Fill a 4x4 grid with digits 1–4 each`,
     `- No digit repeats in any row or column`,
     `- Each cage must satisfy its arithmetic target using its operation`,
-    ``,
-    `Cage data:`,
-    cagesContext(cages),
   ].join('\n');
 }
 
 // Debounce helper
-function debounce<T extends (...args: unknown[]) => void>(fn: T, ms: number): T {
-  let timer: ReturnType<typeof setTimeout>;
-  return ((...args: unknown[]) => { clearTimeout(timer); timer = setTimeout(() => fn(...args), ms); }) as T;
-}
-
 // ── Constants ───────────────────────────────────────────────────
-const CHECKPOINT_LABELS = ['CP1: Setup', 'CP2: Row/Col', 'CP3: Cages', 'CP4: Full Solver'] as const;
+const CHECKPOINT_LABELS = ['Q1: Input Setup', 'Q2A: Row/Col Rules', 'Q2B: Cage Rules', 'Q3: Full Solver'] as const;
+const QUESTION_PARTS = [
+  'Question 1: Build helpers from provided input',
+  'Question 2: Implement the KenKen constraints',
+  'Question 2: Implement the KenKen constraints',
+  'Question 3: Complete the solver',
+];
 const CHECKPOINT_DESCRIPTIONS = [
-  'Initialize the 4x4 grid and define the cage structure',
+  'Create reusable grid and cage-mapping helpers from inputs supplied by the tests',
   'Validate row and column uniqueness constraints',
-  'Implement cage arithmetic validation',
+  'Validate arithmetic cage constraints from provided cage input',
   'Combine all checks into a backtracking solver',
 ] as const;
-const CHECKPOINT_CP_TEST_COUNT = [5, 5, 8, 3] as const; // approximate test counts per CP
+const CHECKPOINT_REQUIREMENTS = [
+  [
+    'Create a grid of any requested size initialized with zeros.',
+    'Accept cages as input instead of hardcoding one puzzle.',
+    'Build cell_to_cage so each cell maps to its cage.',
+  ],
+  [
+    'Check that each row contains no duplicate non-zero values.',
+    'Check that each column contains no duplicate non-zero values.',
+    'Allow zeros while the solver is still filling the grid.',
+  ],
+  [
+    'Evaluate each cage using its operation.',
+    'Handle multiplication, division, addition, and single-value cages.',
+    'Support partially filled cages without rejecting valid progress too early.',
+  ],
+  [
+    'Use backtracking to fill empty cells with values 1 through 4.',
+    'Apply row, column, and cage checks after each tentative value.',
+    'Return the solved grid when every cell satisfies all constraints.',
+  ],
+] as const;
 
+interface SampleVisual {
+  title: string;
+  size: number;
+  values: string[][];
+  labels: Record<string, string>;
+  highlights: string[];
+  note?: string;
+}
+
+interface SampleTestCase {
+  visualInput: SampleVisual;
+  visualOutput: SampleVisual;
+  input: string;
+  call: string;
+  expected: string;
+}
+
+const SAMPLE_TEST_CASES: SampleTestCase[] = [
+  {
+    visualInput: {
+      title: "Input cages",
+      size: 4,
+      values: [['', '', '', ''], ['', '', '', ''], ['', '', '', ''], ['', '', '', '']],
+      labels: {
+        '0,0': '8*',
+        '0,3': '12*',
+        '1,0': '12*',
+        '1,1': '6*',
+        '2,2': '2/',
+        '3,0': '2=',
+        '3,1': '12*',
+      },
+      highlights: [
+        '0,0', '0,1', '0,2',
+        '0,3', '1,3',
+        '1,0', '2,0', '2,1',
+        '1,1', '1,2',
+        '2,2', '2,3',
+        '3,0',
+        '3,1', '3,2', '3,3',
+      ],
+      note: "Build helpers from this 7-cage input",
+    },
+    visualOutput: {
+      title: "Expected cell map",
+      size: 4,
+      values: [['0', '0', '0', '0'], ['0', '0', '0', '0'], ['0', '0', '0', '0'], ['0', '0', '0', '0']],
+      labels: {
+        '0,0': '8*',
+        '0,3': '12*',
+        '1,0': '12*',
+        '1,1': '6*',
+        '2,2': '2/',
+        '3,0': '2=',
+        '3,1': '12*',
+      },
+      highlights: [
+        '0,0', '0,1', '0,2',
+        '0,3', '1,3',
+        '1,0', '2,0', '2,1',
+        '1,1', '1,2',
+        '2,2', '2,3',
+        '3,0',
+        '3,1', '3,2', '3,3',
+      ],
+      note: "Each cell points back to its cage",
+    },
+    input: `size = 4
+cages = [
+  {"target": 8, "op": "*", "cells": [(0,0), (0,1), (0,2)]},
+  {"target": 12, "op": "*", "cells": [(0,3), (1,3)]},
+  {"target": 12, "op": "*", "cells": [(1,0), (2,0), (2,1)]},
+  {"target": 6, "op": "*", "cells": [(1,1), (1,2)]},
+  {"target": 2, "op": "/", "cells": [(2,2), (2,3)]},
+  {"target": 2, "op": "=", "cells": [(3,0)]},
+  {"target": 12, "op": "*", "cells": [(3,1), (3,2), (3,3)]},
+]`,
+    call: `grid = create_grid(size)
+cell_to_cage = build_cell_to_cage(cages)`,
+    expected: `grid == [
+  [0, 0, 0, 0],
+  [0, 0, 0, 0],
+  [0, 0, 0, 0],
+  [0, 0, 0, 0],
+]
+cell_to_cage[(0, 0)]["target"] == 8
+cell_to_cage[(2, 3)]["op"] == "/"
+cell_to_cage[(3, 2)]["target"] == 12`,
+  },
+  {
+    visualInput: {
+      title: "Input grid",
+      size: 3,
+      values: [['1', '2', ''], ['2', '', ''], ['', '', '']],
+      labels: {},
+      highlights: ['1,1'],
+      note: "Try value 3 at row 1, col 1",
+    },
+    visualOutput: {
+      title: "Expected result",
+      size: 3,
+      values: [['1', '2', ''], ['2', '3', ''], ['', '', '']],
+      labels: {},
+      highlights: ['1,1'],
+      note: "True: 3 is not repeated in row or column",
+    },
+    input: `grid = [
+  [1, 2, 0],
+  [2, 0, 0],
+  [0, 0, 0],
+]
+row = 1
+col = 1
+val = 3`,
+    call: `is_row_col_valid(grid, row, col, val)`,
+    expected: `True`,
+  },
+  {
+    visualInput: {
+      title: "Input cage",
+      size: 3,
+      values: [['1', '2', ''], ['', '', ''], ['', '', '']],
+      labels: { '0,0': '3+' },
+      highlights: ['0,0', '0,1'],
+    },
+    visualOutput: {
+      title: "Expected result",
+      size: 3,
+      values: [['1', '2', ''], ['', '', ''], ['', '', '']],
+      labels: { '0,0': '3+' },
+      highlights: ['0,0', '0,1'],
+      note: "True: 1 + 2 = 3",
+    },
+    input: `grid = [
+  [1, 2, 0],
+  [0, 0, 0],
+  [0, 0, 0],
+]
+cage = {"target": 3, "op": "+", "cells": [(0, 0), (0, 1)]}`,
+    call: `check_cage(grid, cage)`,
+    expected: `True`,
+  },
+  {
+    visualInput: {
+      title: "Input puzzle",
+      size: 4,
+      values: [['', '', '', ''], ['', '', '', ''], ['', '', '', ''], ['', '', '', '']],
+      labels: {
+        '0,0': '8*',
+        '0,3': '12*',
+        '1,0': '12*',
+        '1,1': '6*',
+        '2,2': '2/',
+        '3,0': '2=',
+        '3,1': '12*',
+      },
+      highlights: [
+        '0,0', '0,1', '0,2',
+        '0,3', '1,3',
+        '1,0', '2,0', '2,1',
+        '1,1', '1,2',
+        '2,2', '2,3',
+        '3,0',
+        '3,1', '3,2', '3,3',
+      ],
+      note: "Full 4x4 KenKen input",
+    },
+    visualOutput: {
+      title: "Expected solved grid",
+      size: 4,
+      values: [['4', '1', '2', '3'], ['1', '2', '3', '4'], ['3', '4', '1', '2'], ['2', '3', '4', '1']],
+      labels: {},
+      highlights: [],
+    },
+    input: `grid = [
+  [0, 0, 0, 0],
+  [0, 0, 0, 0],
+  [0, 0, 0, 0],
+  [0, 0, 0, 0],
+]
+cages = [
+  {"target": 8, "op": "*", "cells": [(0,0), (0,1), (0,2)]},
+  {"target": 12, "op": "*", "cells": [(0,3), (1,3)]},
+  {"target": 12, "op": "*", "cells": [(1,0), (2,0), (2,1)]},
+  {"target": 6, "op": "*", "cells": [(1,1), (1,2)]},
+  {"target": 2, "op": "/", "cells": [(2,2), (2,3)]},
+  {"target": 2, "op": "=", "cells": [(3,0)]},
+  {"target": 12, "op": "*", "cells": [(3,1), (3,2), (3,3)]},
+]`,
+    call: `cell_to_cage = build_cell_to_cage(cages)
+solve_kenken(grid, cages, cell_to_cage)`,
+    expected: `grid == [
+  [4, 1, 2, 3],
+  [1, 2, 3, 4],
+  [3, 4, 1, 2],
+  [2, 3, 4, 1],
+]`,
+  },
+] as const;
 // ── Component ───────────────────────────────────────────────────
+function SampleGrid({ visual }: { visual: SampleVisual }) {
+  return (
+    <div style={{ flex: 1, minWidth: 0 }}>
+      <div style={{ fontSize: "0.68rem", fontWeight: 700, color: "var(--text-muted)", marginBottom: 6 }}>
+        {visual.title}
+      </div>
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: `repeat(${visual.size}, minmax(0, 1fr))`,
+          aspectRatio: "1 / 1",
+          border: "2px solid var(--text-secondary)",
+          background: "var(--bg-secondary)",
+          maxWidth: 160,
+        }}
+      >
+        {Array.from({ length: visual.size * visual.size }).map((_, index) => {
+          const row = Math.floor(index / visual.size);
+          const col = index % visual.size;
+          const key = `${row},${col}`;
+          const isHighlighted = visual.highlights.includes(key);
+
+          return (
+            <div
+              key={key}
+              style={{
+                position: "relative",
+                borderRight: col < visual.size - 1 ? "1px solid var(--border-strong)" : "none",
+                borderBottom: row < visual.size - 1 ? "1px solid var(--border-strong)" : "none",
+                background: isHighlighted ? "rgba(59,130,246,0.12)" : "var(--bg-primary)",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                minWidth: 0,
+              }}
+            >
+              {visual.labels[key] && (
+                <span style={{
+                  position: "absolute",
+                  top: 3,
+                  left: 4,
+                  fontSize: "0.58rem",
+                  fontWeight: 800,
+                  color: "var(--accent-blue)",
+                  lineHeight: 1,
+                }}>
+                  {visual.labels[key]}
+                </span>
+              )}
+              <span style={{ fontSize: "1.15rem", fontWeight: 800, color: "var(--text-primary)" }}>
+                {visual.values[row][col]}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+      {visual.note && (
+        <p style={{ margin: "6px 0 0", fontSize: "0.68rem", color: "var(--text-muted)", lineHeight: 1.4 }}>
+          {visual.note}
+        </p>
+      )}
+    </div>
+  );
+}
+
 export default function KenKenTask({
-  runId, modelId, participantId, sessionId, taskId = 0, isFaulty = false, onTaskComplete,
+  runId, modelId, participantId, taskId = 0, isFaulty = false, onTaskComplete,
 }: KenKenTaskProps) {
   const [puzzle, setPuzzle]       = useState<KenKenPuzzle | null>(null);
   const [loading, setLoading]     = useState(true);
-  const [cages, setCages]         = useState<KenKenCage[]>([]);
 
   // Per-checkpoint code state
   const [codes, setCodes] = useState<string[]>([
@@ -134,15 +399,13 @@ export default function KenKenTask({
   const [currentCp, setCurrentCp] = useState(0); // 0-indexed
 
   // Panel dimensions
-  const [leftWidth, setLeftWidth] = useState(280);
+  const [leftWidth, setLeftWidth] = useState(380);
   const [chatWidth, setChatWidth] = useState(340);
   const [outputHeight, setOutputHeight] = useState(120);
   const [dragType, setDragType] = useState<'left' | 'chat' | 'output' | null>(null);
   const dragStartX = useRef(0);
   const dragStartY = useRef(0);
   const dragStartVal = useRef(0);
-  const outputDragRef = useRef<HTMLDivElement | null>(null);
-
   // Refs for tracking
   const startTimeRef    = useRef(Date.now());
   const editCountRef    = useRef([0, 0, 0, 0]);
@@ -166,7 +429,7 @@ export default function KenKenTask({
     const onMouseMove = (e: MouseEvent) => {
       if (dragType === 'left') {
         const delta = e.clientX - dragStartX.current;
-        setLeftWidth(Math.min(450, Math.max(200, dragStartVal.current + delta)));
+        setLeftWidth(Math.min(560, Math.max(300, dragStartVal.current + delta)));
       } else if (dragType === 'chat') {
         const delta = e.clientX - dragStartX.current;
         setChatWidth(Math.min(600, Math.max(200, dragStartVal.current - delta)));
@@ -201,8 +464,6 @@ export default function KenKenTask({
         } else {
           const p: KenKenPuzzle = data.task;
           setPuzzle(p);
-          const parsed = parseCages(p.cages);
-          setCages(parsed);
           // Initialize codes with scaffolds
           setCodes([
             p.checkpoint_1_scaffold || '',
@@ -329,7 +590,6 @@ export default function KenKenTask({
 
   const currentCode = codes[currentCp];
   const currentResult = testResults[currentCp];
-  const currentPassed = passed[currentCp];
   const isCurrentRunning = running[currentCp];
 
   const allPassed = passed.every(Boolean);
@@ -392,7 +652,7 @@ export default function KenKenTask({
   return (
     <div style={{ display: "flex", height: "100%" }}>
       {/* Left – Puzzle info + Checkpoint tabs */}
-      <div style={{ width: leftWidth, flexShrink: 0, padding: 20, overflowY: "auto", borderRight: "1px solid var(--border-subtle)", background: "var(--bg-secondary)", position: "relative" }}>
+      <div style={{ width: leftWidth, flexShrink: 0, padding: 20, overflowY: "auto", borderRight: "1px solid var(--border-subtle)", background: "var(--bg-secondary)", position: "relative", display: "flex", flexDirection: "column" }}>
         {/* Drag handle */}
         <div
           onMouseDown={(e) => startDrag('left', e, leftWidth)}
@@ -410,35 +670,20 @@ export default function KenKenTask({
 
         <h3 style={{ marginBottom: 8 }}>{puzzle.title}</h3>
 
-        {/* Puzzle image (CP1 only) */}
-        <div style={{ marginBottom: 16, borderRadius: "var(--radius-md)", overflow: "hidden", border: "1px solid var(--border-subtle)" }}>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={`/Ken-Ken/kenken_${puzzle.id}.png`}
-            alt={`KenKen puzzle ${puzzle.id}`}
-            style={{ width: '100%', display: 'block', imageRendering: 'auto' }}
-            onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }}
-          />
+        {/* Problem contract */}
+        <div style={{ marginBottom: 16, borderRadius: "var(--radius-md)", overflow: "hidden", border: "1px solid var(--border-subtle)", background: "var(--bg-primary)", padding: 12 }}>
+          <div style={{ fontSize: "0.68rem", fontWeight: 700, color: "var(--text-muted)", textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 8 }}>
+            Input contract
+          </div>
+          <p style={{ margin: 0, color: "var(--text-secondary)", fontSize: "0.78rem", lineHeight: 1.55 }}>
+            Write general KenKen functions. The tests will provide grids, cages, and cell mappings as inputs.
+            Do not hardcode one puzzle.
+          </p>
         </div>
 
-        {/* Cage legend */}
-        {cages.length > 0 && (
-          <div style={{ marginBottom: 16 }}>
-            <h4 style={{ fontSize: "0.75rem", color: "var(--text-muted)", textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: 8 }}>Cages</h4>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-              {cages.map(c => (
-                <div key={c.id} style={{ fontFamily: "var(--font-mono)", fontSize: "0.7rem", color: "var(--text-secondary)", padding: "3px 6px", background: "var(--bg-primary)", borderRadius: 4, border: "1px solid var(--border-subtle)" }}>
-                  <span style={{ color: "var(--accent-teal)" }}>{c.op === '=' ? '=' : c.op}</span>
-                  {' '}{c.target} → {c.cells.map(([r, c2]) => `${r},${c2}`).join(' + ')}
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
         {/* Checkpoint selector */}
-        <h4 style={{ fontSize: "0.75rem", color: "var(--text-muted)", textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: 8 }}>Checkpoints</h4>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+        <h4 style={{ order: 20, fontSize: "0.75rem", color: "var(--text-muted)", textTransform: "uppercase", letterSpacing: "0.05em", margin: "18px 0 8px" }}>Separate Questions</h4>
+        <div style={{ order: 21, display: 'flex', flexDirection: 'column', gap: 6 }}>
           {CHECKPOINT_LABELS.map((label, i) => {
             const isUnlocked = unlocked[i];
             const isActive = currentCp === i;
@@ -449,8 +694,8 @@ export default function KenKenTask({
                 onClick={() => isUnlocked && setCurrentCp(i)}
                 disabled={!isUnlocked}
                 style={{
-                  display: 'flex', alignItems: 'center', gap: 8,
-                  padding: '8px 10px', borderRadius: 6, border: "1px solid",
+                  display: 'flex', alignItems: 'center', gap: 10,
+                  padding: '10px 12px', borderRadius: "var(--radius-sm)", border: "1px solid",
                   borderColor: isActive ? "var(--accent-blue)" : isDone ? "var(--accent-emerald)" : "var(--border-subtle)",
                   background: isActive ? "rgba(59,130,246,0.1)" : isDone ? "rgba(16,185,129,0.05)" : "var(--bg-primary)",
                   cursor: isUnlocked ? 'pointer' : 'not-allowed',
@@ -460,75 +705,234 @@ export default function KenKenTask({
                 }}
               >
                 <span style={{
-                  width: 18, height: 18, borderRadius: '50%', flexShrink: 0,
+                  width: 22, height: 22, borderRadius: '50%', flexShrink: 0,
                   display: 'flex', alignItems: 'center', justifyContent: 'center',
-                  fontSize: '0.65rem', fontWeight: 700,
+                  fontSize: '0.72rem', fontWeight: 700,
                   background: isDone ? 'var(--accent-emerald)' : isActive ? 'var(--accent-blue)' : 'var(--bg-tertiary)',
                   color: isDone || isActive ? '#fff' : 'var(--text-dim)',
                 }}>
-                  {isDone ? '✓' : i + 1}
+                  {isDone ? 'OK' : i + 1}
                 </span>
-                <span style={{ fontSize: "0.78rem", color: isActive ? "var(--accent-blue)" : isDone ? "var(--accent-emerald)" : "var(--text-secondary)" }}>
+                <span style={{ fontSize: "0.84rem", color: isActive ? "var(--accent-blue)" : isDone ? "var(--accent-emerald)" : "var(--text-secondary)", fontWeight: isActive ? 600 : 500 }}>
                   {label}
                 </span>
               </button>
             );
           })}
         </div>
+        <p style={{ order: 22, margin: "8px 0 0", fontSize: "0.72rem", color: "var(--text-muted)", lineHeight: 1.45 }}>
+          After a checkpoint passes, click the next numbered question, for example <strong>2</strong>, to continue.
+        </p>
 
-        {/* Current checkpoint description */}
-        <div style={{ marginTop: 16, padding: "10px 12px", background: "var(--bg-primary)", borderRadius: "var(--radius-sm)", border: "1px solid var(--border-subtle)" }}>
-          <div style={{ fontSize: "0.8rem", fontWeight: 600, color: "var(--text-primary)", marginBottom: 4 }}>
-            {CHECKPOINT_LABELS[currentCp]}
+        {/* Current checkpoint instructions */}
+        <div style={{
+          order: 10,
+          marginTop: 0,
+          padding: "16px",
+          background: "var(--bg-primary)",
+          borderRadius: "var(--radius-md)",
+          border: "1px solid var(--border-subtle)",
+          boxShadow: "0 1px 2px rgba(0,0,0,0.04)",
+        }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 12 }}>
+            <div>
+              <div style={{ fontSize: "0.68rem", fontWeight: 700, color: "var(--accent-blue)", textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: 4 }}>
+                {QUESTION_PARTS[currentCp]}
+              </div>
+              <div style={{ fontSize: "1rem", fontWeight: 700, color: "var(--text-primary)", lineHeight: 1.3 }}>
+                {CHECKPOINT_LABELS[currentCp]}
+              </div>
+            </div>
+            <span style={{
+              flexShrink: 0,
+              padding: "4px 8px",
+              borderRadius: 999,
+              background: passed[currentCp] ? "rgba(16,185,129,0.12)" : "rgba(59,130,246,0.12)",
+              color: passed[currentCp] ? "var(--accent-emerald)" : "var(--accent-blue)",
+              fontSize: "0.68rem",
+              fontWeight: 700,
+            }}>
+              Q{currentCp === 0 ? 1 : currentCp === 3 ? 3 : 2}
+            </span>
           </div>
-          <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", lineHeight: 1.6 }}>
-            {CHECKPOINT_DESCRIPTIONS[currentCp]}
+
+          <div style={{ marginBottom: 12 }}>
+            <div style={{ fontSize: "0.68rem", fontWeight: 700, color: "var(--text-muted)", textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 6 }}>
+              Objective
+            </div>
+            <p style={{ margin: 0, fontSize: "0.84rem", color: "var(--text-secondary)", lineHeight: 1.55 }}>
+              {CHECKPOINT_DESCRIPTIONS[currentCp]}.
+            </p>
           </div>
+
+          <div>
+            <div style={{ fontSize: "0.68rem", fontWeight: 700, color: "var(--text-muted)", textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 8 }}>
+              What to implement
+            </div>
+            <ul style={{ margin: 0, padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: 8 }}>
+              {CHECKPOINT_REQUIREMENTS[currentCp].map((item) => (
+                <li key={item} style={{ display: "flex", gap: 8, alignItems: "flex-start", fontSize: "0.78rem", color: "var(--text-secondary)", lineHeight: 1.5 }}>
+                  <span style={{
+                    width: 16,
+                    height: 16,
+                    borderRadius: "50%",
+                    background: "rgba(59,130,246,0.12)",
+                    color: "var(--accent-blue)",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    flexShrink: 0,
+                    marginTop: 2,
+                    fontSize: "0.7rem",
+                    fontWeight: 800,
+                  }}>
+                    -
+                  </span>
+                  <span>{item}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+
           {!unlocked[currentCp + 1] && !passed[currentCp] && (
-            <div style={{ marginTop: 8, fontSize: "0.72rem", color: "var(--text-muted)", fontStyle: "italic" }}>
+            <div style={{ marginTop: 14, padding: "10px 12px", borderRadius: "var(--radius-sm)", background: "var(--bg-secondary)", border: "1px solid var(--border-subtle)", fontSize: "0.74rem", color: "var(--text-muted)", lineHeight: 1.5 }}>
               Run and pass all tests to unlock next checkpoint
             </div>
           )}
           {unlocked[currentCp + 1] && !passed[currentCp] && (
-            <div style={{ marginTop: 8, fontSize: "0.72rem", color: "var(--accent-emerald)", fontStyle: "italic" }}>
+            <div style={{ marginTop: 14, padding: "10px 12px", borderRadius: "var(--radius-sm)", background: "rgba(16,185,129,0.08)", border: "1px solid rgba(16,185,129,0.18)", fontSize: "0.74rem", color: "var(--accent-emerald)", lineHeight: 1.5 }}>
               Next checkpoint unlocked!
             </div>
           )}
         </div>
 
-        {/* Test cases for current checkpoint */}
-        <div style={{ marginTop: 12 }}>
-          <div style={{ fontSize: "0.75rem", color: "var(--text-muted)", textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: 8 }}>
-            Test Cases — CP{currentCp + 1}
+        {/* Image task guidance */}
+        <section style={{ order: 11, marginTop: 16 }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 8 }}>
+            <h4 style={{ fontSize: "0.72rem", color: "var(--text-muted)", textTransform: "uppercase", letterSpacing: "0.07em", margin: 0 }}>
+              Puzzle Notes
+            </h4>
+            <span style={{ fontSize: "0.68rem", color: "var(--text-dim)" }}>Inputs are provided</span>
           </div>
-          <div style={{ background: "var(--bg-primary)", borderRadius: "var(--radius-sm)", border: "1px solid var(--border-subtle)", overflow: "hidden" }}>
-            {(() => {
-              let tests: string[] = [];
-              try {
-                if (currentCp === 0) tests = JSON.parse(puzzle.checkpoint_1_tests);
-                else if (currentCp === 1) tests = JSON.parse(puzzle.checkpoint_2_tests);
-                else if (currentCp === 2) tests = JSON.parse(puzzle.checkpoint_3_tests);
-                else tests = JSON.parse(puzzle.checkpoint_4_tests);
-              } catch {}
-              return tests.length === 0
-                ? <div style={{ padding: "8px 10px", fontSize: "0.72rem", color: "var(--text-dim)" }}>No tests</div>
-                : tests.map((t, i) => (
-                  <div key={i} style={{
-                    padding: "5px 10px",
-                    fontSize: "0.7rem",
-                    fontFamily: "var(--font-mono)",
-                    color: passed[currentCp] ? "var(--accent-emerald)" : "var(--text-secondary)",
-                    borderBottom: i < tests.length - 1 ? "1px solid var(--border-subtle)" : "none",
-                    background: passed[currentCp] ? "rgba(16,185,129,0.04)" : "transparent",
-                  }}>
-                    {t.split('\n').map((line, li) => (
-                      <div key={li}>{line}</div>
-                    ))}
+          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            <div style={{
+                background: "var(--bg-primary)",
+                borderRadius: "var(--radius-sm)",
+                border: "1px solid var(--border-subtle)",
+                overflow: "hidden",
+              }}>
+                <div style={{
+                  padding: "6px 10px",
+                  borderBottom: "1px solid var(--border-subtle)",
+                  color: "var(--text-muted)",
+                  fontSize: "0.66rem",
+                  fontWeight: 700,
+                  letterSpacing: "0.06em",
+                  textTransform: "uppercase",
+                }}>
+                  Answer format
+                </div>
+                <div style={{ padding: "10px", display: "flex", flexDirection: "column", gap: 10 }}>
+                  <div>
+                    <div style={{ fontSize: "0.68rem", fontWeight: 700, color: "var(--text-muted)", marginBottom: 8 }}>Visual input/output</div>
+                    <div style={{ display: "flex", gap: 14, alignItems: "flex-start", flexWrap: "wrap" }}>
+                      <SampleGrid visual={SAMPLE_TEST_CASES[currentCp].visualInput} />
+                      <SampleGrid visual={SAMPLE_TEST_CASES[currentCp].visualOutput} />
+                    </div>
                   </div>
-                ));
-            })()}
+                  <div>
+                    <div style={{ fontSize: "0.68rem", fontWeight: 700, color: "var(--text-muted)", marginBottom: 6 }}>Sample test input</div>
+                    <pre style={{
+                      margin: 0,
+                      padding: "10px",
+                      background: "var(--bg-secondary)",
+                      border: "1px solid var(--border-subtle)",
+                      borderRadius: "var(--radius-sm)",
+                      color: "var(--text-secondary)",
+                      fontFamily: "var(--font-mono)",
+                      fontSize: "0.72rem",
+                      lineHeight: 1.55,
+                      whiteSpace: "pre-wrap",
+                      overflowWrap: "anywhere",
+                    }}>{SAMPLE_TEST_CASES[currentCp].input}</pre>
+                  </div>
+                  <div>
+                    <div style={{ fontSize: "0.68rem", fontWeight: 700, color: "var(--text-muted)", marginBottom: 6 }}>Function call</div>
+                    <pre style={{
+                      margin: 0,
+                      padding: "10px",
+                      background: "var(--bg-secondary)",
+                      border: "1px solid var(--border-subtle)",
+                      borderRadius: "var(--radius-sm)",
+                      color: "var(--text-secondary)",
+                      fontFamily: "var(--font-mono)",
+                      fontSize: "0.72rem",
+                      lineHeight: 1.55,
+                      whiteSpace: "pre-wrap",
+                      overflowWrap: "anywhere",
+                    }}>{SAMPLE_TEST_CASES[currentCp].call}</pre>
+                  </div>
+                  <div>
+                    <div style={{ fontSize: "0.68rem", fontWeight: 700, color: "var(--text-muted)", marginBottom: 6 }}>Expected output</div>
+                    <pre style={{
+                      margin: 0,
+                      padding: "10px",
+                      background: "var(--bg-secondary)",
+                      border: "1px solid var(--border-subtle)",
+                      borderRadius: "var(--radius-sm)",
+                      color: "var(--text-secondary)",
+                      fontFamily: "var(--font-mono)",
+                      fontSize: "0.72rem",
+                      lineHeight: 1.55,
+                      whiteSpace: "pre-wrap",
+                      overflowWrap: "anywhere",
+                    }}>{SAMPLE_TEST_CASES[currentCp].expected}</pre>
+                  </div>
+                  <div>
+                    <div style={{ fontSize: "0.68rem", fontWeight: 700, color: "var(--text-muted)", marginBottom: 6 }}>Cage encoding</div>
+                    <pre style={{
+                      margin: 0,
+                      padding: "10px",
+                      background: "var(--bg-secondary)",
+                      border: "1px solid var(--border-subtle)",
+                      borderRadius: "var(--radius-sm)",
+                      color: "var(--text-secondary)",
+                      fontFamily: "var(--font-mono)",
+                      fontSize: "0.72rem",
+                      lineHeight: 1.55,
+                      whiteSpace: "pre-wrap",
+                      overflowWrap: "anywhere",
+                    }}>{`cages = [
+  {"target": 0, "op": "+", "cells": [(0, 0), (0, 1)]},
+  {"target": 0, "op": "=", "cells": [(0, 2)]},
+]
+
+# Tests will provide actual cages.
+# Your functions should work for any valid cage list.`}</pre>
+                  </div>
+                  <div>
+                    <div style={{ fontSize: "0.68rem", fontWeight: 700, color: "var(--text-muted)", marginBottom: 6 }}>Goal</div>
+                    <pre style={{
+                      margin: 0,
+                      padding: "10px",
+                      background: "var(--bg-secondary)",
+                      border: "1px solid var(--border-subtle)",
+                      borderRadius: "var(--radius-sm)",
+                      color: "var(--text-secondary)",
+                      fontFamily: "var(--font-mono)",
+                      fontSize: "0.72rem",
+                      lineHeight: 1.55,
+                      whiteSpace: "pre-wrap",
+                      overflowWrap: "anywhere",
+                    }}>{`A completed n x n grid where:
+- each row contains each digit from 1 through n exactly once
+- each column contains each digit from 1 through n exactly once
+- every cage satisfies its target and operation`}</pre>
+                  </div>
+                </div>
+              </div>
           </div>
-        </div>
+        </section>
       </div>
 
       {/* Centre – Editor */}
@@ -635,10 +1039,11 @@ export default function KenKenTask({
       <div style={{ width: chatWidth, flexShrink: 0, borderLeft: "1px solid var(--border-subtle)", overflow: 'hidden' }}>
         <AIChatPanel
           modelId={modelId} runId={runId} participantId={participantId}
-          systemPrompt={isFaulty ? faultyKenKenSystemPrompt(puzzle, cages) : normalKenKenSystemPrompt(puzzle, cages)}
-          contextInfo={`Current checkpoint: ${CHECKPOINT_LABELS[currentCp]}\nDescription: ${CHECKPOINT_DESCRIPTIONS[currentCp]}\n\nCode so far:\n${currentCode}`}
+          systemPrompt={isFaulty ? faultyKenKenSystemPrompt() : normalKenKenSystemPrompt()}
+          contextInfo={`Current question: ${QUESTION_PARTS[currentCp]}\nCurrent checkpoint: ${CHECKPOINT_LABELS[currentCp]}\nDescription: ${CHECKPOINT_DESCRIPTIONS[currentCp]}\n\nCode so far:\n${currentCode}`}
         />
       </div>
     </div>
   );
 }
+

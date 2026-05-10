@@ -337,6 +337,7 @@ function AIChatPanelWithSendState({
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
 
   // Listen for tangram:send-state events
   useEffect(() => {
@@ -351,6 +352,13 @@ function AIChatPanelWithSendState({
     window.addEventListener("tangram:send-state", handler);
     return () => window.removeEventListener("tangram:send-state", handler);
   }, []);
+
+  useEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 180)}px`;
+  }, [input]);
 
   const scrollToBottom = () => messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
 
@@ -410,7 +418,7 @@ function AIChatPanelWithSendState({
         </div>
       </div>
 
-      <div className="chat-messages" style={{ flex: 1, overflowY: "auto" }}>
+      <div className="chat-messages" style={{ flex: "1 1 0", minHeight: 0, overflowY: "auto", alignItems: "stretch" }}>
         {messages.length === 0 && (
           <div style={{ textAlign: "center", padding: "40px 20px", color: "var(--text-dim)" }}>
             <p style={{ marginBottom: 8, fontFamily: "var(--font-mono)", color: "var(--text-dim)" }}>[Message]</p>
@@ -418,9 +426,22 @@ function AIChatPanelWithSendState({
           </div>
         )}
         {messages.map((msg, i) => (
-          <div key={i} className={`chat-message ${msg.role}`}>
-            <div style={{ wordBreak: "break-word" }}>
+          <div key={i} className={`chat-message ${msg.role}`} style={{ flexShrink: 0 }}>
+            <div style={{ wordBreak: "break-word", minWidth: 0 }}>
               {(() => {
+                if (msg.role === "user") {
+                  return (
+                    <div style={{
+                      whiteSpace: "pre-wrap",
+                      overflowWrap: "anywhere",
+                      fontFamily: msg.content.includes("\n") ? "var(--font-mono)" : "inherit",
+                      fontSize: msg.content.includes("\n") ? "0.8rem" : "inherit",
+                      lineHeight: 1.6,
+                    }}>
+                      {msg.content}
+                    </div>
+                  );
+                }
                 const codeBlockRanges = [];
                 const fenceRe = /```(\w*)\n?([\s\S]*?)```/g;
                 let match;
@@ -443,7 +464,16 @@ function AIChatPanelWithSendState({
                         <div style={{ fontSize: "0.65rem", color: "var(--text-dim)", marginBottom: 2, fontFamily: "var(--font-mono)", textTransform: "uppercase" }}>{range.block.language}</div>
                       )}
                       <div style={{ background: "var(--bg-tertiary)", borderRadius: "var(--radius-sm)", border: "1px solid var(--border-subtle)", overflow: "hidden" }}>
-                        <pre style={{ margin: 0, padding: "8px 12px", fontSize: "0.8rem", fontFamily: "var(--font-mono)", overflowX: "auto" }}><code>{range.block.code}</code></pre>
+                        <pre style={{
+                          margin: 0,
+                          padding: "8px 12px",
+                          fontSize: "0.8rem",
+                          fontFamily: "var(--font-mono)",
+                          overflowX: "auto",
+                          whiteSpace: "pre-wrap",
+                          overflowWrap: "anywhere",
+                          textAlign: "left",
+                        }}><code>{range.block.code}</code></pre>
                       </div>
                     </div>
                   );
@@ -469,14 +499,20 @@ function AIChatPanelWithSendState({
       </div>
 
       <div className="chat-input-area" style={{ flexShrink: 0 }}>
-        <input
+        <textarea
+          ref={inputRef}
           className="input"
-          type="text"
           placeholder="Ask the AI for help..."
           value={input}
           onChange={(e) => setInput(e.target.value)}
-          onKeyDown={(e) => e.key === "Enter" && sendMessage()}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey) {
+              e.preventDefault();
+              sendMessage();
+            }
+          }}
           disabled={loading}
+          rows={1}
         />
         <button className="btn btn-primary btn-sm" onClick={sendMessage} disabled={loading || !input.trim()}>
           Send

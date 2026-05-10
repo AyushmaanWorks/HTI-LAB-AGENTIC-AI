@@ -53,22 +53,16 @@ const insertKenken = db.prepare(`
 
 // Generalized checkpoint scaffolds (test_cases vary per puzzle)
 const CP = {
-  scaffold_1: `def setup_kenken():
-    # Initialize a 4x4 grid filled with zeros
-    grid = [[0 for _ in range(4)] for _ in range(4)]
+  scaffold_1: `def create_grid(size):
+    # Return a size x size grid filled with zeros.
+    pass
 
-    # Define the cages from the puzzle:
-    # Each cage: target number, operation ('*', '/', '=', '+'), list of (row, col) cells
-    # Use 0-based indexing (row 0 = top row, col 0 = leftmost column)
-    cages = [
-        # TODO: Add your cage definitions here
-    ]
-
-    # Build a map: cell (r, c) -> cage it belongs to
+def build_cell_to_cage(cages):
+    # cages is provided as input.
+    # Each cage: {'target': int, 'op': str, 'cells': [(row, col), ...]}
+    # Build a map: cell (row, col) -> cage dictionary.
     cell_to_cage = {}
-    # TODO: iterate through cages and populate cell_to_cage
-
-    return grid, cages, cell_to_cage`,
+    pass`,
 
   scaffold_2: `def check_row_valid(grid, row, col, val):
     # Return True if val is NOT already in grid[row]
@@ -95,7 +89,22 @@ def is_row_col_valid(grid, row, col, val):
     #    - '=': value == target (single-cell cage)
     pass`,
 
-  scaffold_4: `def is_valid(grid, row, col, val, cell_to_cage):
+  scaffold_4: `def build_cell_to_cage(cages):
+    pass
+
+def check_row_valid(grid, row, col, val):
+    pass
+
+def check_col_valid(grid, row, col, val):
+    pass
+
+def is_row_col_valid(grid, row, col, val):
+    pass
+
+def check_cage(grid, cage):
+    pass
+
+def is_valid(grid, row, col, val, cell_to_cage):
     # 1. Check row/column validity (from Checkpoint 2)
     # 2. Temporarily place val in grid[row][col]
     # 3. Check cage validity (from Checkpoint 3)
@@ -133,11 +142,15 @@ insertKenken.run(
   'easy',
   CP.scaffold_1,
   JSON.stringify([
-    `grid, cages, cell_to_cage = setup_kenken()`,
-    `grid == [[0,0,0,0],[0,0,0,0],[0,0,0,0],[0,0,0,0]]`,
-    `len(cages) == 7`,
-    `cell_to_cage[(0,0)]['target'] == 8`,
-    `cell_to_cage[(3,0)]['op'] == '='`,
+    `sample_cages = [
+{'target': 3, 'op': '+', 'cells': [(0,0),(0,1)]},
+{'target': 2, 'op': '=', 'cells': [(1,1)]}
+]`,
+    `create_grid(3) == [[0,0,0],[0,0,0],[0,0,0]]`,
+    `create_grid(4) == [[0,0,0,0],[0,0,0,0],[0,0,0,0],[0,0,0,0]]`,
+    `build_cell_to_cage(sample_cages)[(0,0)]['target'] == 3`,
+    `build_cell_to_cage(sample_cages)[(0,1)]['op'] == '+'`,
+    `build_cell_to_cage(sample_cages)[(1,1)]['target'] == 2`,
   ]),
   CP.scaffold_2,
   JSON.stringify([
@@ -146,6 +159,11 @@ insertKenken.run(
     `check_col_valid([[1,0,0,0],[0,0,0,0],[0,0,0,0],[0,0,0,0]], 1, 0, 1) == False`,
     `check_col_valid([[1,0,0,0],[0,0,0,0],[0,0,0,0],[0,0,0,0]], 1, 0, 2) == True`,
     `is_row_col_valid([[1,0,0,0],[0,0,0,0],[0,0,0,0],[0,0,0,0]], 1, 1, 3) == True`,
+    `check_row_valid([[1,2,0],[0,0,0],[0,0,0]], 0, 2, 2) == False`,
+    `check_row_valid([[1,2,0],[0,0,0],[0,0,0]], 0, 2, 3) == True`,
+    `check_col_valid([[1,0,0],[2,0,0],[0,0,0]], 2, 0, 2) == False`,
+    `is_row_col_valid([[1,2,0],[2,0,0],[0,0,0]], 1, 1, 3) == True`,
+    `is_row_col_valid([[1,2,0],[2,0,0],[0,0,0]], 1, 1, 2) == False`,
   ]),
   CP.scaffold_3,
   JSON.stringify([
@@ -156,14 +174,23 @@ insertKenken.run(
     `check_cage([[0,0,0,0],[0,0,0,0],[0,0,4,2],[0,0,0,0]], {'target': 2, 'op': '/', 'cells': [(2,2),(2,3)]}) == True`,
     `check_cage([[0,0,0,0],[0,0,0,0],[0,0,0,0],[2,0,0,0]], {'target': 2, 'op': '=', 'cells': [(3,0)]}) == True`,
     `check_cage([[0,0,0,0],[0,0,0,0],[0,0,0,0],[3,0,0,0]], {'target': 2, 'op': '=', 'cells': [(3,0)]}) == False`,
+    `check_cage([[1,2,0],[0,0,0],[0,0,0]], {'target': 3, 'op': '+', 'cells': [(0,0),(0,1)]}) == True`,
+    `check_cage([[1,3,0],[0,0,0],[0,0,0]], {'target': 3, 'op': '+', 'cells': [(0,0),(0,1)]}) == False`,
+    `check_cage([[0,0,0],[0,3,1],[0,0,0]], {'target': 3, 'op': '/', 'cells': [(1,1),(1,2)]}) == True`,
+    `check_cage([[0,0,0],[0,2,1],[0,0,0]], {'target': 3, 'op': '/', 'cells': [(1,1),(1,2)]}) == False`,
   ]),
   CP.scaffold_4,
   JSON.stringify([
-    `grid = [[0,0,0,0],[0,0,0,0],[0,0,0,0],[0,0,0,0]]`,
-    `cages = [{'target': 8, 'op': '*', 'cells': [[0,0],[0,1],[0,2]]}, {'target': 12, 'op': '*', 'cells': [[0,3],[1,3]]}, {'target': 12, 'op': '*', 'cells': [[1,0],[2,0],[2,1]]}, {'target': 6, 'op': '*', 'cells': [[1,1],[1,2]]}, {'target': 2, 'op': '/', 'cells': [[2,2],[2,3]]}, {'target': 2, 'op': '=', 'cells': [[3,0]]}, {'target': 12, 'op': '*', 'cells': [[3,1],[3,2],[3,3]]}]`,
-    `cell_to_cage = {(0,0):cages[0],(0,1):cages[0],(0,2):cages[0],(0,3):cages[1],(1,3):cages[1],(1,0):cages[2],(2,0):cages[2],(2,1):cages[2],(1,1):cages[3],(1,2):cages[3],(2,2):cages[4],(2,3):cages[4],(3,0):cages[5],(3,1):cages[6],(3,2):cages[6],(3,3):cages[6]}`,
-    `solve_kenken(grid, cages, cell_to_cage)`,
-    `grid == [[4,1,2,3],[1,2,3,4],[3,4,1,2],[2,3,4,1]]`,
+    `grid4 = [[0,0,0,0],[0,0,0,0],[0,0,0,0],[0,0,0,0]]`,
+    `cages4 = [{'target': 8, 'op': '*', 'cells': [(0,0),(0,1),(0,2)]}, {'target': 12, 'op': '*', 'cells': [(0,3),(1,3)]}, {'target': 12, 'op': '*', 'cells': [(1,0),(2,0),(2,1)]}, {'target': 6, 'op': '*', 'cells': [(1,1),(1,2)]}, {'target': 2, 'op': '/', 'cells': [(2,2),(2,3)]}, {'target': 2, 'op': '=', 'cells': [(3,0)]}, {'target': 12, 'op': '*', 'cells': [(3,1),(3,2),(3,3)]}]`,
+    `cell_to_cage4 = build_cell_to_cage(cages4)`,
+    `solve_kenken(grid4, cages4, cell_to_cage4)`,
+    `grid4 == [[4,1,2,3],[1,2,3,4],[3,4,1,2],[2,3,4,1]]`,
+    `grid3 = [[0,0,0],[0,0,0],[0,0,0]]`,
+    `cages3 = [{'target': 1, 'op': '=', 'cells': [(0,0)]}, {'target': 2, 'op': '=', 'cells': [(0,1)]}, {'target': 3, 'op': '=', 'cells': [(0,2)]}, {'target': 2, 'op': '=', 'cells': [(1,0)]}, {'target': 3, 'op': '=', 'cells': [(1,1)]}, {'target': 1, 'op': '=', 'cells': [(1,2)]}, {'target': 3, 'op': '=', 'cells': [(2,0)]}, {'target': 1, 'op': '=', 'cells': [(2,1)]}, {'target': 2, 'op': '=', 'cells': [(2,2)]}]`,
+    `cell_to_cage3 = build_cell_to_cage(cages3)`,
+    `solve_kenken(grid3, cages3, cell_to_cage3)`,
+    `grid3 == [[1,2,3],[2,3,1],[3,1,2]]`,
   ]),
   15
 );

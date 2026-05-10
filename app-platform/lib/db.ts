@@ -129,26 +129,36 @@ function migrateRunsFaulty(db: Database.Database) {
     }
   } catch { /* ignore */ }
 
-  // Migrate task_type CHECK constraint to include 'tangram'
-  // SQLite doesn't support ALTER TABLE to change CHECK constraints,
-  // so we rebuild the table if needed
+  // Migrate task_type CHECK constraint to include current task types.
+  // SQLite doesn't support ALTER TABLE for CHECK constraints, so rebuild if needed.
   try {
-    const cols = db.prepare("PRAGMA table_info(runs)").all() as { name: string; type: string; notnull: number; dflt_value: string; pk: number }[];
-    const colDefs = cols.map((c) => {
-      const nullable = c.notnull === 0 ? '' : 'NOT NULL';
-      const defaultVal = c.dflt_value !== null ? `DEFAULT ${c.dflt_value}` : '';
-      return `${c.name} ${c.type} ${nullable} ${defaultVal}`.trim();
-    });
+    const schema = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'runs'").get() as { sql?: string } | undefined;
+    if (schema?.sql?.includes("'kenken'")) return;
+
+    db.pragma('foreign_keys = OFF');
     db.exec(`
+      DROP TABLE IF EXISTS runs_new;
       CREATE TABLE runs_new (
-        ${colDefs.join(', ')},
-        CHECK(task_type IN ('coding','puzzle','writing','tangram','kenken'))
+        id TEXT PRIMARY KEY,
+        session_id TEXT NOT NULL,
+        participant_id TEXT NOT NULL,
+        run_number INTEGER NOT NULL,
+        task_type TEXT NOT NULL CHECK(task_type IN ('coding','puzzle','writing','tangram','kenken')),
+        task_id INTEGER NOT NULL DEFAULT 0,
+        model_id TEXT NOT NULL,
+        is_faulty INTEGER NOT NULL DEFAULT 0,
+        started_at TEXT NOT NULL DEFAULT (datetime('now')),
+        completed_at TEXT,
+        result_data TEXT NOT NULL DEFAULT '{}'
       );
-      INSERT INTO runs_new SELECT * FROM runs;
+      INSERT INTO runs_new SELECT * FROM runs WHERE task_type IN ('coding','puzzle','writing','tangram','kenken');
       DROP TABLE runs;
       ALTER TABLE runs_new RENAME TO runs;
     `);
-  } catch { /* ignore if already migrated or other error */ }
+    db.pragma('foreign_keys = ON');
+  } catch {
+    try { db.pragma('foreign_keys = ON'); } catch {}
+  }
 }
 
 function migrateScaleTypes(db: Database.Database) {

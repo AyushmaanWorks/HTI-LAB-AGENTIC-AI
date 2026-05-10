@@ -64,6 +64,7 @@ export default function ExperimentPage() {
   const [globalDone, setGlobalDone] = useState(false);
   const [showKenKenInstructions, setShowKenKenInstructions] = useState(false);
   const [showTangramInstructions, setShowTangramInstructions] = useState(false);
+  const [showKenKenScriptPopup, setShowKenKenScriptPopup] = useState(false);
 
   useEffect(() => {
     const stored = sessionStorage.getItem("session");
@@ -108,6 +109,7 @@ export default function ExperimentPage() {
 
   const handleKenKenInstructionsDismiss = useCallback(() => {
     setShowKenKenInstructions(false);
+    setShowKenKenScriptPopup(true);
     setPhase("task");
     setTimeLeft(RUN_TIME_SECONDS);
     setTimerActive(true);
@@ -143,6 +145,7 @@ export default function ExperimentPage() {
 
     setCurrentRun(nextRun);
     sessionStorage.setItem("currentRun", String(nextRun));
+    setShowKenKenScriptPopup(false);
     setPhase("intro");
     setTimeLeft(RUN_TIME_SECONDS);
   }, [session, currentRun]);
@@ -358,7 +361,8 @@ export default function ExperimentPage() {
 
             <p style={{ color: "var(--text-secondary)", fontSize: "0.9rem", lineHeight: 1.7, marginBottom: 32 }}>
               You will work with <strong>one AI assistant</strong> for the full 15 minutes.
-              The assistant's identity is hidden. Focus on the quality of help provided.
+              The assistant&apos;s identity is hidden. Focus on the quality of help provided.
+              During this session, you will work on the task shown above.
               A short survey will follow this task.
             </p>
 
@@ -482,6 +486,54 @@ export default function ExperimentPage() {
             />
           )}
         </div>
+
+        {run.task_type === "kenken" && showKenKenScriptPopup && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="kenken-script-popup-title"
+            style={{
+              position: "fixed",
+              inset: 0,
+              zIndex: 180,
+              background: "rgba(0,0,0,0.45)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              padding: 24,
+            }}
+          >
+            <div
+              style={{
+                width: "min(420px, 100%)",
+                background: "var(--bg-secondary)",
+                border: "1px solid var(--border-subtle)",
+                borderRadius: "var(--radius-lg)",
+                boxShadow: "0 24px 80px rgba(0,0,0,0.28)",
+                padding: "24px",
+                textAlign: "center",
+              }}
+            >
+              <h3
+                id="kenken-script-popup-title"
+                style={{
+                  margin: "0 0 18px 0",
+                  color: "var(--text-primary)",
+                  fontSize: "1rem",
+                  lineHeight: 1.5,
+                }}
+              >
+                code the script to solve ken ken
+              </h3>
+              <button
+                className="btn btn-primary"
+                onClick={() => setShowKenKenScriptPopup(false)}
+              >
+                OK
+              </button>
+            </div>
+          </div>
+        )}
       </main>
     );
   }

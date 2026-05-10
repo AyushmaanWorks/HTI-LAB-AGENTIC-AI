@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef, useCallback } from "react";
+import { useState, useRef, useCallback, useEffect } from "react";
 import { logEvent } from "@/lib/logger";
 import { renderMarkdown } from "./renderMarkdown";
 
@@ -22,19 +22,33 @@ interface AIChatPanelProps {
   runId?: string;
   participantId?: string;
   onCodeCopied?: (info: { code: string; charCount: number; lineCount: number; timeSinceGenerationMs: number }) => void;
+  variant?: "default" | "kenken-lab";
+  emptyTitle?: string;
+  emptyMessage?: string;
 }
 
 export default function AIChatPanel({
   modelId, systemPrompt, contextInfo, runId, participantId, onCodeCopied,
+  variant = "default",
+  emptyTitle = "[Message]",
+  emptyMessage = "Ask the AI assistant for help",
 }: AIChatPanelProps) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
   const msgCountRef    = useRef(0);
   const messageTimestamps = useRef<Map<number, number>>(new Map());
 
   const scrollToBottom = () => messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+
+  useEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 180)}px`;
+  }, [input]);
 
   // Parse code blocks from a message
   const parseCodeBlocks = (content: string): CodeBlock[] => {
@@ -113,7 +127,16 @@ export default function AIChatPanel({
             Copy
           </button>
         </div>
-        <pre style={{ margin: 0, padding: "8px 12px", fontSize: "0.8rem", fontFamily: "var(--font-mono)", overflowX: "auto" }}>
+        <pre style={{
+          margin: 0,
+          padding: "8px 12px",
+          fontSize: "0.8rem",
+          fontFamily: "var(--font-mono)",
+          overflowX: "auto",
+          whiteSpace: "pre-wrap",
+          overflowWrap: "anywhere",
+          textAlign: "left",
+        }}>
           <code>{block.code}</code>
         </pre>
       </div>
@@ -221,33 +244,85 @@ export default function AIChatPanel({
     }
   }, [input, loading, messages, modelId, systemPrompt, contextInfo, runId, participantId]);
 
+  const isLab = variant === "kenken-lab";
+
   return (
-    <div className="chat-panel" style={{ height: "100%", display: "flex", flexDirection: "column" }}>
+    <div
+      className="chat-panel"
+      style={{
+        height: "100%",
+        display: "flex",
+        flexDirection: "column",
+        background: isLab ? "#242426" : undefined,
+        border: isLab ? "none" : undefined,
+        borderRadius: isLab ? 0 : undefined,
+      }}
+    >
       {/* Header */}
       <div style={{
-        padding: "10px 16px", borderBottom: "1px solid var(--border-subtle)",
+        padding: isLab ? "17px 22px" : "10px 16px",
+        borderBottom: isLab ? "1px solid #343436" : "1px solid var(--border-subtle)",
         display: "flex", alignItems: "center", justifyContent: "space-between", flexShrink: 0,
+        background: isLab ? "#242426" : undefined,
       }}>
         <div className="flex items-center gap-2">
-          <div style={{ width: 8, height: 8, borderRadius: "50%", background: "var(--accent-teal)", boxShadow: "0 0 8px var(--accent-teal)" }} />
-          <span style={{ fontWeight: 600, fontSize: "0.85rem" }}>AI Assistant</span>
+          <div style={{
+            width: isLab ? 20 : 8,
+            height: isLab ? 20 : 8,
+            borderRadius: "50%",
+            background: isLab ? "#18c72c" : "var(--accent-teal)",
+            boxShadow: isLab ? "0 0 10px rgba(24,199,44,0.8)" : "0 0 8px var(--accent-teal)",
+          }} />
+          <span style={{ fontWeight: 700, fontSize: isLab ? "1rem" : "0.85rem", color: isLab ? "#f4f4f5" : undefined }}>AI Assistant</span>
         </div>
         <div className="flex items-center gap-2">
-          <span style={{ fontSize: "0.7rem", color: "var(--text-dim)", fontFamily: "var(--font-mono)" }}>
+          {!isLab && <span style={{ fontSize: "0.7rem", color: "var(--text-dim)", fontFamily: "var(--font-mono)" }}>
             {messages.filter(m => m.role === "user").length} msgs
-          </span>
-          <button className="btn btn-ghost btn-sm" onClick={() => setMessages([])} style={{ fontSize: "0.75rem" }}>
+          </span>}
+          <button
+            className="btn btn-ghost btn-sm"
+            onClick={() => setMessages([])}
+            style={{ fontSize: "0.75rem", color: isLab ? "#858589" : undefined, paddingInline: isLab ? 0 : undefined }}
+          >
             Clear
           </button>
         </div>
       </div>
 
       {/* Messages */}
-      <div className="chat-messages">
+      <div
+        className="chat-messages"
+        style={{
+          flex: "1 1 0",
+          minHeight: 0,
+          overflowY: "auto",
+          alignItems: "stretch",
+          background: isLab ? "#242426" : undefined,
+          padding: isLab ? "34px 22px 18px" : undefined,
+        }}
+      >
         {messages.length === 0 && (
-          <div style={{ textAlign: "center", padding: "40px 20px", color: "var(--text-dim)" }}>
-            <p style={{ marginBottom: 8, fontFamily: "var(--font-mono)", color: "var(--text-dim)" }}>[Message]</p>
-            <p style={{ fontSize: "0.85rem" }}>Ask the AI assistant for help</p>
+          <div style={{ textAlign: isLab ? "left" : "center", padding: isLab ? 0 : "40px 20px", color: isLab ? "#8e8e92" : "var(--text-dim)" }}>
+            <p style={{
+              marginBottom: isLab ? 14 : 8,
+              fontFamily: isLab ? "var(--font-sans)" : "var(--font-mono)",
+              color: isLab ? "#8e8e92" : "var(--text-dim)",
+              fontSize: isLab ? "0.8rem" : undefined,
+              textAlign: "center",
+            }}>
+              {emptyTitle}
+            </p>
+            <div style={{
+              fontSize: isLab ? "0.9rem" : "0.85rem",
+              lineHeight: 1.45,
+              color: isLab ? "#e6e6e7" : undefined,
+              background: isLab ? "#343436" : undefined,
+              borderRadius: isLab ? 8 : undefined,
+              padding: isLab ? "14px 16px" : undefined,
+              maxWidth: isLab ? "100%" : undefined,
+            }}>
+              {emptyMessage}
+            </div>
           </div>
         )}
 
@@ -257,9 +332,19 @@ export default function AIChatPanel({
             messageTimestamps.current.set(i, Date.now());
           }
           return (
-            <div key={i} className={`chat-message ${msg.role}`}>
-              <div style={{ wordBreak: "break-word" }}>
-                {renderMessageContent(msg.content)}
+            <div key={i} className={`chat-message ${msg.role}`} style={{ flexShrink: 0 }}>
+              <div style={{ wordBreak: "break-word", minWidth: 0 }}>
+                {isAssistant ? renderMessageContent(msg.content) : (
+                  <div style={{
+                    whiteSpace: "pre-wrap",
+                    overflowWrap: "anywhere",
+                    fontFamily: msg.content.includes("\n") ? "var(--font-mono)" : "inherit",
+                    fontSize: msg.content.includes("\n") ? "0.8rem" : "inherit",
+                    lineHeight: 1.6,
+                  }}>
+                    {msg.content}
+                  </div>
+                )}
               </div>
             </div>
           );
@@ -278,17 +363,32 @@ export default function AIChatPanel({
       </div>
 
       {/* Input */}
-      <div className="chat-input-area" style={{ flexShrink: 0 }}>
-        <input
+      <div
+        className="chat-input-area"
+        style={{
+          flexShrink: 0,
+          background: isLab ? "#242426" : undefined,
+          borderTop: isLab ? "1px solid #343436" : undefined,
+          padding: isLab ? "18px" : undefined,
+        }}
+      >
+        <textarea
+          ref={inputRef}
           className="input"
-          type="text"
           placeholder="Ask the AI for help..."
           value={input}
           onChange={e => setInput(e.target.value)}
-          onKeyDown={e => e.key === "Enter" && sendMessage()}
+          onKeyDown={e => {
+            if (e.key === "Enter" && !e.shiftKey) {
+              e.preventDefault();
+              sendMessage();
+            }
+          }}
           disabled={loading}
+          rows={1}
+          style={isLab ? { background: "#38383a", borderColor: "#5a5a5d", color: "#f4f4f5", minHeight: 40 } : undefined}
         />
-        <button className="btn btn-primary btn-sm" onClick={sendMessage} disabled={loading || !input.trim()}>
+        <button className="btn btn-primary btn-sm" onClick={sendMessage} disabled={loading || !input.trim()} style={isLab ? { background: "#0b88d8" } : undefined}>
           Send
         </button>
       </div>

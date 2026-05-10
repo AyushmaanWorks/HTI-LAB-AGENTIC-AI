@@ -1,0 +1,17 @@
+
+> app-platform@0.1.0 dev
+> next dev
+
+Error: spawn EPERM
+    at ChildProcess.spawn (node:internal/child_process:420:11)
+    at spawn (node:child_process:787:9)
+    at fork (node:child_process:174:10)
+    at A:\Academics\SEM 4\ILGC\HTI-LAB-AGENTIC-AI\app-platform\node_modules\next\dist\cli\next-dev.js:253:45
+    at new Promise (<anonymous>)
+    at startServer (A:\Academics\SEM 4\ILGC\HTI-LAB-AGENTIC-AI\app-platform\node_modules\next\dist\cli\next-dev.js:221:16)
+    at runDevServer (A:\Academics\SEM 4\ILGC\HTI-LAB-AGENTIC-AI\app-platform\node_modules\next\dist\cli\next-dev.js:355:23)
+    at Module.nextDev (A:\Academics\SEM 4\ILGC\HTI-LAB-AGENTIC-AI\app-platform\node_modules\next\dist\cli\next-dev.js:363:11) {
+  errno: -4048,
+  code: 'EPERM',
+  syscall: 'spawn'
+}

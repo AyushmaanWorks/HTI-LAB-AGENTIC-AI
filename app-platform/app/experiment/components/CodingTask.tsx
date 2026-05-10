@@ -229,7 +229,6 @@ export default function CodingTask({ runId, modelId, participantId, sessionId, t
   const unitTests: string[] = problem
     ? (() => { try { return JSON.parse(problem.unit_tests); } catch { return []; } })()
     : [];
-
   if (loading) return (
     <div style={{ display: "flex", alignItems: "center", justifyContent: "center", height: "100%" }}>
       <span className="spinner" style={{ width: 28, height: 28 }} />
@@ -246,113 +245,147 @@ export default function CodingTask({ runId, modelId, participantId, sessionId, t
     </div>
   );
 
+  const taskTitle = problem.title || `KenKen #${taskId || 1}`;
+  const displayTitle = taskTitle.toUpperCase();
+  const puzzleImageSrc = `/Ken-Ken/kenken_${taskId || 1}.png`;
+  const descriptionLines = problem.description
+    .split("\n")
+    .map(line => line.trim())
+    .filter(Boolean);
+  const objectiveText = descriptionLines[0] || "Define the puzzle constraints and build a working Python solution.";
+  const codingSteps = descriptionLines.slice(1, 3);
+  const testPreview = unitTests.length > 0 ? unitTests : [
+    "Grid is perfectly 3x3.",
+    "List contains exactly 5 cages.",
+    "All 9 cells mapped in dictionary.",
+  ];
+
   return (
-    <div style={{ display: "flex", height: "100%" }}>
-      {/* Left – Problem (resizable) */}
-      <div style={{ width: leftWidth, flexShrink: 0, padding: 20, overflowY: "auto", borderRight: "1px solid var(--border-subtle)", background: "var(--bg-secondary)", position: "relative" }}>
-        {/* Drag handle – left panel edge */}
+    <div style={{ display: "flex", height: "100%", background: "#1c1c1d", color: "#f4f4f5" }}>
+      <div style={{ width: leftWidth, flexShrink: 0, padding: "20px 22px", overflowY: "auto", borderRight: "1px solid #343436", background: "#1b1b1c", position: "relative" }}>
         <div
           onMouseDown={(e) => startDrag('left', e, leftWidth)}
-          style={{
-            position: "absolute", top: 0, right: -3, bottom: 0, width: 6, cursor: "ew-resize",
-            background: dragType === 'left' ? 'var(--accent-blue)' : 'transparent',
-            transition: 'background 0.15s', zIndex: 1,
-          }}
+          style={{ position: "absolute", top: 0, right: -3, bottom: 0, width: 6, cursor: "ew-resize", background: dragType === 'left' ? '#0b88d8' : 'transparent', transition: 'background 0.15s', zIndex: 1 }}
         />
-        <div className="flex items-center gap-2" style={{ marginBottom: 16 }}>
-          <span className="badge badge-blue">Coding</span>
-          <span className={`badge ${problem.difficulty === "easy" ? "badge-emerald" : problem.difficulty === "hard" ? "badge-rose" : "badge-amber"}`}>{problem.difficulty}</span>
+        <h2 style={{ margin: "0 0 12px", fontSize: "1rem", color: "#f6f6f6", letterSpacing: 0, lineHeight: 1.25 }}>{displayTitle}</h2>
+
+        <div style={{ background: "#fbfbfb", borderRadius: 4, minHeight: 176, display: "flex", alignItems: "center", justifyContent: "center", marginBottom: 22, overflow: "hidden" }}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={puzzleImageSrc}
+            alt={`${taskTitle} puzzle`}
+            style={{ width: "100%", height: "100%", objectFit: "contain", display: "block" }}
+            onError={(e) => {
+              e.currentTarget.style.display = "none";
+              const fallback = e.currentTarget.parentElement?.querySelector("[data-image-fallback]");
+              if (fallback instanceof HTMLElement) fallback.style.display = "block";
+            }}
+          />
+          <span data-image-fallback style={{ display: "none", color: "#050505", fontSize: "1.2rem", fontWeight: 800, fontFamily: "var(--font-mono)", textAlign: "center" }}>
+            [ 3x3 Grid Image Here ]
+          </span>
         </div>
-        <h3 style={{ marginBottom: 12 }}>{problem.title}</h3>
-        <div style={{ fontSize: "0.85rem", color: "var(--text-secondary)", lineHeight: 1.7, whiteSpace: "pre-wrap" }}>{problem.description}</div>
-        {unitTests.length > 0 && (
-          <div style={{ marginTop: 20 }}>
-            <h4 style={{ fontSize: "0.8rem", color: "var(--text-muted)", marginBottom: 8, textTransform: "uppercase", letterSpacing: "0.05em" }}>Test Cases</h4>
-            <div style={{ background: "var(--bg-primary)", borderRadius: "var(--radius-sm)", padding: 12, border: "1px solid var(--border-subtle)" }}>
-              {unitTests.map((test, i) => (
-                <div key={i} style={{ fontFamily: "var(--font-mono)", fontSize: "0.75rem", color: "var(--accent-teal)", padding: "4px 0", borderBottom: i < unitTests.length - 1 ? "1px solid var(--border-subtle)" : "none" }}>
-                  {test}
-                </div>
-              ))}
-            </div>
+
+        <section style={{ marginBottom: 22 }}>
+          <h3 style={{ margin: "0 0 10px", fontSize: "0.92rem", letterSpacing: "0.04em", color: "#f2f2f3" }}>CAGES BLUEPRINT</h3>
+          <div style={{ background: "#242426", borderRadius: 4, padding: "16px 18px", color: "#d7d7da", fontFamily: "var(--font-mono)", fontSize: "0.78rem", lineHeight: 1.35, whiteSpace: "pre-wrap" }}>
+            {problem.function_signature || "* 6 -> 0,0 + 0,1\n/ 2 -> 0,2 + 1,2\n+ 3 -> 1,0 + 2,0"}
           </div>
-        )}
+        </section>
+
+        <section style={{ marginBottom: 24 }}>
+          <h3 style={{ margin: "0 0 10px", fontSize: "0.92rem", letterSpacing: "0.04em", color: "#f2f2f3" }}>VARIABLE GUIDE</h3>
+          <div style={{ background: "#242426", borderRadius: 4, padding: "16px 18px", color: "#d7d7da", fontFamily: "var(--font-mono)", fontSize: "0.74rem", lineHeight: 1.2, whiteSpace: "pre-wrap" }}>
+            {"grid: The 3x3 puzzle board.\n"}
+            {"cages: A list you will create to hold the rules for every cage on the board.\n"}
+            {"cell_to_cage: A lookup dictionary you will build. It uses a cell's coordinates to instantly find which cage it belongs to."}
+          </div>
+        </section>
+
+        <section>
+          <h3 style={{ margin: "0 0 10px", fontSize: "0.92rem", letterSpacing: "0.04em", color: "#f2f2f3" }}>TEST CASES</h3>
+          <div style={{ background: "#242426", borderRadius: 4, padding: "16px 18px", color: "#d7d7da", fontFamily: "var(--font-mono)", fontSize: "0.74rem", lineHeight: 1.35, whiteSpace: "pre-wrap" }}>
+            {testPreview.map((test, i) => `${i + 1}. ${test}`).join("\n")}
+          </div>
+        </section>
       </div>
 
-      {/* Centre – Editor + Output overlay */}
-      <div style={{ flex: 1, display: "flex", flexDirection: "column", background: "var(--bg-primary)", minWidth: 0, position: "relative" }}>
-        {/* Toolbar */}
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "8px 16px", borderBottom: "1px solid var(--border-subtle)", background: "var(--bg-secondary)" }}>
-          <span style={{ fontFamily: "var(--font-mono)", fontSize: "0.8rem", color: "var(--text-muted)" }}>solution.py</span>
-          <div className="flex gap-2">
-            <button className="btn btn-secondary btn-sm" onClick={() => handleRun(false)} disabled={running}>
-              {running ? "Running..." : "▶ Run"}
-            </button>
-            <button className="btn btn-primary btn-sm" onClick={() => handleRun(true)} disabled={running || submitted}>
-              {submitted ? "Submitted" : "Submit"}
-            </button>
+      <div style={{ flex: 1, display: "flex", flexDirection: "column", background: "#1c1c1d", minWidth: 0, position: "relative" }}>
+        <div style={{ minHeight: 280, borderBottom: "3px solid #0b88d8", background: "#1d1d1f", display: "flex", flexDirection: "column" }}>
+          <div style={{ height: 62, display: "flex", alignItems: "center", justifyContent: "space-between", padding: "0 24px", borderBottom: "1px solid #343436", background: "#242426" }}>
+            <h2 style={{ margin: 0, fontSize: "1.02rem", color: "#f4f4f5", letterSpacing: 0 }}>CP1: Setup &amp; Initialization</h2>
+            <span style={{ background: "#0b88d8", color: "#ffffff", borderRadius: 999, padding: "4px 14px", fontSize: "0.75rem", fontWeight: 800 }}>Step 1 of 4</span>
+          </div>
+
+          <div style={{ padding: "24px 24px 22px", color: "#d8d8db", fontSize: "0.92rem", lineHeight: 1.5 }}>
+            <p style={{ margin: "0 0 24px" }}><strong style={{ color: "#cfcfd2" }}>Objective:</strong> {objectiveText}</p>
+            <div style={{ marginBottom: 18 }}>
+              {(codingSteps.length > 0 ? codingSteps : [
+                "Translate the visual CAGES panel into a Python list of dictionaries.",
+                "Build a loop to populate the cell_to_cage map.",
+              ]).map((step, i) => (
+                <p key={i} style={{ margin: "3px 0" }}><strong style={{ color: "#cfcfd2" }}>Step {i + 1}:</strong> {step}</p>
+              ))}
+            </div>
+            <div style={{ borderLeft: "4px solid #d4aa00", background: "#493d00", color: "#efefda", padding: "10px 14px", fontSize: "0.82rem" }}>
+              <strong>Pro-Tip:</strong> Ask the AI Assistant on the right to write the cages list and loop for you to save time!
+            </div>
           </div>
         </div>
 
-        {/* Editor – fills all space; output floats on top */}
-        <div style={{ flex: 1, minHeight: 0 }}>
+        <div style={{ flex: 1, minHeight: 0, paddingTop: 14 }}>
           <MonacoEditor
             height="100%"
             language="python"
             value={code}
             onChange={handleCodeChange}
             theme="vs-dark"
-            options={{ minimap: { enabled: false }, fontSize: 13, scrollBeyondLastLine: false, automaticLayout: true }}
+            options={{ minimap: { enabled: false }, fontSize: 14, lineHeight: 26, scrollBeyondLastLine: false, automaticLayout: true, padding: { top: 10, bottom: 10 } }}
           />
         </div>
 
-        {/* Drag handle – anchored to bottom of container (top of output) */}
         <div
           onMouseDown={(e) => startDrag('output', e, outputHeight)}
-          style={{
-            position: "absolute", top: "auto", left: 0, right: 0, bottom: `${outputHeight}px`,
-            height: 4, cursor: 'ns-resize',
-            background: dragType === 'output' ? 'var(--accent-blue)' : 'var(--border-subtle)',
-            transition: 'background 0.15s', zIndex: 2,
-          }}
+          style={{ position: "absolute", top: "auto", left: 0, right: 0, bottom: `${outputHeight}px`, height: 4, cursor: 'ns-resize', background: dragType === 'output' ? '#0b88d8' : '#343436', transition: 'background 0.15s', zIndex: 2 }}
         />
 
-        {/* Output section – positioned at bottom, grows upward into editor */}
-        <div
-          style={{
-            position: "absolute", bottom: 0, left: 0, right: 0,
-            height: outputHeight,
-            background: "var(--bg-tertiary)", overflowY: "auto", zIndex: 1,
-          }}
-        >
-          <div style={{ padding: "8px 16px" }}>
-            <span style={{ fontFamily: "var(--font-mono)", fontSize: "0.7rem", color: "var(--text-dim)", textTransform: "uppercase", letterSpacing: "0.05em" }}>Output</span>
-            <pre style={{ fontFamily: "var(--font-mono)", fontSize: "0.8rem", color: output.includes("Error") ? "var(--accent-rose)" : "var(--accent-emerald)", marginTop: 4, whiteSpace: "pre-wrap" }}>
-              {output || "Run your code to see output here."}
+        <div style={{ position: "absolute", bottom: 0, left: 0, right: 0, height: outputHeight, background: "#1b1b1c", borderTop: "1px solid #343436", overflowY: "auto", zIndex: 1 }}>
+          <div style={{ padding: "18px 24px 54px" }}>
+            <span style={{ fontFamily: "var(--font-mono)", fontSize: "0.74rem", color: "#9a9a9e", textTransform: "uppercase", letterSpacing: 0 }}>Output</span>
+            <pre style={{ fontFamily: "var(--font-mono)", fontSize: "0.78rem", color: output.includes("Error") || output.includes("failed") ? "#f87171" : "#a7f3d0", marginTop: 2, whiteSpace: "pre-wrap" }}>
+              {output || "Run your code to see test results here."}
             </pre>
+          </div>
+          <div style={{ position: "absolute", right: 22, bottom: 16, display: "flex", gap: 8 }}>
+            <button className="btn btn-secondary btn-sm" onClick={() => handleRun(false)} disabled={running} style={{ background: "#303033", color: "#f4f4f5", borderColor: "#4a4a4d" }}>
+              {running ? "Running..." : "Run Code"}
+            </button>
+            <button className="btn btn-primary btn-sm" onClick={() => handleRun(true)} disabled={running || submitted} style={{ background: "#0b88d8", color: "#ffffff" }}>
+              {submitted ? "Submitted" : "Submit"}
+            </button>
           </div>
         </div>
       </div>
 
-      {/* Drag handle */}
       <div
         onMouseDown={(e) => startDrag('chat', e, chatWidth)}
-        style={{
-          width: 4, cursor: 'ew-resize',
-          background: dragType === 'chat' ? 'var(--accent-blue)' : 'var(--border-subtle)',
-          transition: 'background 0.15s', flexShrink: 0,
-        }}
+        style={{ width: 4, cursor: 'ew-resize', background: dragType === 'chat' ? '#0b88d8' : '#343436', transition: 'background 0.15s', flexShrink: 0 }}
       />
 
-      {/* Right – AI Chat */}
-      <div style={{ width: chatWidth, flexShrink: 0, borderLeft: "1px solid var(--border-subtle)", overflow: 'hidden' }}>
+      <div style={{ width: chatWidth, flexShrink: 0, borderLeft: "1px solid #343436", overflow: 'hidden', background: "#242426" }}>
         <AIChatPanel
-          modelId={modelId} runId={runId} participantId={participantId}
+          modelId={modelId}
+          runId={runId}
+          participantId={participantId}
           onCodeCopied={handleCodeCopied}
           systemPrompt={isFaulty ? faultyCodingSystemPrompt(problem) : normalCodingSystemPrompt(problem)}
           contextInfo={`Current code:\n${code}`}
+          variant="kenken-lab"
+          emptyTitle="[System initialized]"
+          emptyMessage="Hello! I am your coding assistant for this KenKen puzzle. I can help you write the setup functions, validation logic, or the final solver. What should we start with?"
         />
       </div>
     </div>
   );
+
 }
